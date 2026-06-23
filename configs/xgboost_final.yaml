@@ -1,0 +1,60 @@
+seed: 42
+input_dir: data/input25
+samples: data/samples/samples_final.gpkg
+samples_layer: samples_final
+boundary: data/boundaries/mt_boundary.gpkg
+c10mask_dir: data/c10mask
+thresholds: [0.25, 0.50, 0.70]
+area_method: geodesic
+main_area_product: mt_clipped_without_agricultural_mask
+complementary_area_product: c10_masked_diagnostic
+reference_area_ha: 7357929
+patch_size: 256
+input_channels: 25
+output_channels: 1
+ignore_value: 255
+scale_u16: 10000.0
+notes: "Primary comparison uses the Mato Grosso clipped full map without agricultural masking. C10-masked outputs are complementary diagnostics."
+
+data:
+  input_dir: data/input25
+  manifest_dir: data/processed/final_labels/manifests
+  label_manifest_dir: data/processed/final_labels/manifests
+  input_channels: 25
+  ignore_value: 255
+  scale_u16: 10000.0
+  min_pos_pixels: 200
+  min_neg_pixels: 200
+  train_sources:
+    - path: data/shards/final_round_robin/train
+      pattern: "*.npz"
+  primary_val_sources:
+    - path: data/shards/final_round_robin/val
+      pattern: "*.npz"
+  primary_test_sources:
+    - path: data/shards/final_round_robin/test
+      pattern: "*.npz"
+  secondary_val_sources: []
+  secondary_test_sources: []
+
+experiment_name: xgboost_final
+run_name: xgboost_final_run1
+run_dir: outputs/runs/xgboost_final_run1
+sampling:
+  balance_classes: true
+  max_pixels_per_class_per_shard: 8000
+  max_pixels_per_class_total: 800000
+model:
+  type: xgboost
+  n_estimators: 500
+  max_depth: 6
+  learning_rate: 0.05
+  subsample: 0.8
+  colsample_bytree: 0.8
+  objective: binary:logistic
+  eval_metric: logloss
+  tree_method: hist
+  n_jobs: -1
+  random_state: 42
+inference:
+  thresholds: [0.25, 0.50, 0.70]

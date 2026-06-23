@@ -1,0 +1,48 @@
+# Environments and local settings
+.venv/
+.env
+.vscode/
+local_config*.yaml
+paths.local.yaml
+
+# Python and notebooks
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# External and working data
+/data/
+/external_artifacts/
+/working/
+/work/
+/outputs/
+/results/
+
+# Heavy geospatial and model artifacts
+*.tif
+*.tiff
+*.aux.xml
+*.vrt
+*.gpkg
+*.shp
+*.dbf
+*.shx
+*.npz
+*.npy
+*.h5
+*.ckpt
+*.pt
+*.pth
+*.joblib
+*.pkl
+*.zip
+*.rar
+*.7z
+
+# Logs and temporary files
+*.log
+*.tmp
+*.temp
