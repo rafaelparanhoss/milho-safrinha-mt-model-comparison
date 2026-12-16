@@ -1,6 +1,6 @@
-samples_original_gpkg: data/v3/vector/samples_final.gpkg
+samples_original_gpkg: data/vector/samples_final.gpkg
 samples_original_layer: samples_final
-samples_split_gpkg: data/v3/processed/unet2d_final/samples_final_split.gpkg
+samples_split_gpkg: data/processed/samples_final_split.gpkg
 samples_split_layer: samples_final_split
 class_field: class
 split_field: split

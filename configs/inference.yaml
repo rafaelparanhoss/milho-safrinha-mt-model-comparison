@@ -1,0 +1,40 @@
+boundary: data/vector/limits/mt_boundary.gpkg
+reference_area_ha: 7357929.0
+threshold: 0.50
+inference_root: outputs/benchmark/inference
+models:
+  random_forest:
+    family: tabular
+    config: configs/models/random_forest.yaml
+    run_dir: outputs/benchmark/models/random_forest/attempt_001
+    artifact: model.joblib
+  xgboost:
+    family: tabular
+    config: configs/models/xgboost.yaml
+    run_dir: outputs/benchmark/models/xgboost/attempt_001
+    artifact: model.joblib
+  unet2d:
+    family: torch
+    config: configs/models/unet2d.yaml
+    run_dir: outputs/benchmark/models/unet2d/attempt_001
+    artifact: checkpoint_best.pt
+  unetpp:
+    family: torch
+    config: configs/models/unetpp.yaml
+    run_dir: outputs/benchmark/models/unetpp/attempt_001
+    artifact: checkpoint_best.pt
+  deeplabv3plus:
+    family: torch
+    config: configs/models/deeplabv3plus.yaml
+    run_dir: outputs/benchmark/models/deeplabv3plus/attempt_001
+    artifact: checkpoint_best.pt
+  fcn_vgg:
+    family: torch
+    config: configs/models/fcn_vgg.yaml
+    run_dir: outputs/benchmark/models/fcn_vgg/attempt_001
+    artifact: checkpoint_best.pt
+  hrnet_lite:
+    family: torch
+    config: configs/models/hrnet_lite.yaml
+    run_dir: outputs/benchmark/models/hrnet_lite/attempt_001
+    artifact: checkpoint_best.pt

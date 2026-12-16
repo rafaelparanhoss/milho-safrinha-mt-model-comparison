@@ -1,8 +1,8 @@
-samples_split_gpkg: revision_v2/data_processed/samples_final_split_revision_v2_500m.gpkg
-samples_split_layer: samples_final_split_revision_v2_500m
-input_dir: data/v3/raw/input25_subst_apr01may15
-gt_dir: revision_v2/experiment_v2/labels
-manifest_dir: revision_v2/experiment_v2/manifests
+samples_split_gpkg: data/processed/samples_split_500m.gpkg
+samples_split_layer: samples_split_500m
+input_dir: data/raw/input25_model
+gt_dir: outputs/benchmark/labels
+manifest_dir: outputs/benchmark/manifests
 class_field: class
 split_field: split
 ignore_value: 255

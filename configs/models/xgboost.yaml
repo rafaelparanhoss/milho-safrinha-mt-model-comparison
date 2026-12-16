@@ -1,0 +1,54 @@
+experiment_name: xgboost
+seed: 42
+input_dir: data/raw/input25_model
+samples: data/processed/samples_split_500m.gpkg
+samples_layer: samples_split_500m
+boundary: data/vector/limits/mt_boundary.gpkg
+thresholds:
+- 0.5
+area_method: geodesic
+official_product: mt_clipped
+reference_area_ha: 7357929.0
+patch_size: 256
+input_channels: 25
+output_channels: 1
+ignore_value: 255
+data:
+  input_dir: data/raw/input25_model
+  manifest_dir: outputs/benchmark/manifests
+  label_manifest_dir: outputs/benchmark/manifests
+  input_channels: 25
+  ignore_value: 255
+  scale_u16: 10000.0
+  min_pos_pixels: 200
+  min_neg_pixels: 200
+  train_sources:
+  - path: outputs/benchmark/shards/train
+    pattern: '*.npz'
+  primary_val_sources:
+  - path: outputs/benchmark/shards/val
+    pattern: '*.npz'
+  primary_test_sources:
+  - path: outputs/benchmark/shards/test
+    pattern: '*.npz'
+  secondary_val_sources: []
+  secondary_test_sources: []
+sampling:
+  balance_classes: true
+  max_pixels_per_class_per_shard: 8000
+  max_pixels_per_class_total: 800000
+model:
+  type: xgboost
+  n_estimators: 500
+  max_depth: 6
+  learning_rate: 0.05
+  subsample: 0.8
+  colsample_bytree: 0.8
+  objective: binary:logistic
+  eval_metric: logloss
+  tree_method: hist
+  n_jobs: -1
+  random_state: 42
+samples_path: data/processed/samples_split_500m.gpkg
+boundary_path: data/vector/limits/mt_boundary.gpkg
+shards_dir: outputs/benchmark/shards

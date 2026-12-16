@@ -1,0 +1,30 @@
+# Patch sampling and reporting.
+label_manifest_dir: outputs/benchmark/manifests
+manifest_dir: outputs/benchmark/manifests
+shards_dir: outputs/benchmark/shards
+patch_size: 256
+input_channels: 25
+ignore_value: 255
+scale_u16: 10000.0
+sampling_strategy: round_robin_tiles
+positive_fraction: 0.5
+max_tries_per_tile: 4000
+candidate_factor_per_tile: 3.0
+candidate_floor_per_tile_per_class: 32
+min_pos_pixels: 200
+min_neg_pixels: 200
+patch_targets:
+  train: 6000
+  test: 1200
+  val: 1200
+minimum_tiles_used:
+  train: 45
+  test: 35
+  val: 40
+shard_size: 32
+seed: 42
+shard_inventory_report: outputs/benchmark/reports/shard_inventory.csv
+shard_tile_report: outputs/benchmark/reports/shards_by_tile.csv
+shard_summary_report: outputs/benchmark/reports/shards_summary.md
+shard_qc_by_file_report: outputs/benchmark/reports/shards_qc_by_file.csv
+shard_qc_summary_report: outputs/benchmark/reports/shards_qc_summary.json

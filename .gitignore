@@ -1,19 +1,8 @@
 # Local inputs, generated outputs and machine state
 /data/
 /outputs/
-/revision_v2/experiment_v2/*
-!/revision_v2/experiment_v2/configs/
-/revision_v2/data_processed/
-/revision_v2/audit/
-/revision_v2/logs/
-/revision_v2/figures/
-/revision_v2/scientific_enrichment/outputs/
-/revision_v2/scientific_enrichment/00_inventory/
-/revision_v2/finalization/*
-!/revision_v2/finalization/scripts/
-/revision_v2/IJRS_scientific_revision/03_figures/*
-!/revision_v2/IJRS_scientific_revision/03_figures/scripts/
-/revision_v2/IJRS_scientific_revision/04_supplementary/
+/inputs/*
+!/inputs/README.md
 __pycache__/
 *.py[cod]
 .venv*/

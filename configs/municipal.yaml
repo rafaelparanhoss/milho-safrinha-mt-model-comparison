@@ -1,0 +1,21 @@
+project: municipal_area
+output_dir: outputs/benchmark/results/municipal_area
+area_method: row_weighted_geodesic_wgs84
+municipal_boundary_policy: rasterize_all_touched_false_on_original_probability_grid
+models:
+  U-Net 2D: {probability_dir: outputs/benchmark/inference/unet2d/probability}
+  U-Net++: {probability_dir: outputs/benchmark/inference/unetpp/probability}
+  DeepLabV3+: {probability_dir: outputs/benchmark/inference/deeplabv3plus/probability}
+  FCN/VGG: {probability_dir: outputs/benchmark/inference/fcn_vgg/probability}
+  HRNet Lite: {probability_dir: outputs/benchmark/inference/hrnet_lite/probability}
+  Random Forest: {probability_dir: outputs/benchmark/inference/random_forest/probability}
+  XGBoost: {probability_dir: outputs/benchmark/inference/xgboost/probability}
+scenarios:
+  A_fixed_0p50:
+    U-Net 2D: 0.50
+    U-Net++: 0.50
+    DeepLabV3+: 0.50
+    FCN/VGG: 0.50
+    HRNet Lite: 0.50
+    Random Forest: 0.50
+    XGBoost: 0.50

@@ -1,0 +1,142 @@
+from __future__ import annotations
+
+from src.utils.files import ROOT, resolve_path, relative_path, load_yaml
+from src.data.shards import list_shard_sources
+from src.models.tabular import build_model
+from src.data.tabular import sample_pixels_from_shard, cap_global_samples
+
+import argparse
+import json
+import random
+import time
+from datetime import datetime
+from typing import Any
+
+import joblib
+import numpy as np
+import pandas as pd
+import yaml
+from tqdm import tqdm
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Train tabular RF/XGBoost models from input25 NPZ shards.")
+    parser.add_argument("--config", required=True)
+    parser.add_argument("--run-name", default=None)
+    parser.add_argument("--overwrite", action="store_true")
+    parser.add_argument("--limit-train-shards", type=int, default=None)
+    return parser.parse_args()
+
+
+def set_seed(seed: int) -> None:
+    random.seed(seed)
+    np.random.seed(seed)
+
+
+def main() -> int:
+    args = parse_args()
+    root = ROOT
+    config_path = resolve_path(root, args.config)
+    config = load_yaml(config_path)
+
+    seed = int(config.get("seed", 42))
+    set_seed(seed)
+
+    run_name = args.run_name or f"{config.get('experiment_name', 'tabular_model')}_{datetime.now():%Y%m%d_%H%M%S}"
+    run_dir = root / "outputs" / "runs" / run_name
+    if run_dir.exists() and not args.overwrite:
+        raise FileExistsError(f"Run directory already exists: {run_dir}")
+    run_dir.mkdir(parents=True, exist_ok=True)
+
+    data_cfg = dict(config.get("data", {}))
+    sampling_cfg = dict(config.get("sampling", {}))
+    ignore_value = int(data_cfg.get("ignore_value", 255))
+    scale = float(data_cfg.get("scale_u16", 10000.0))
+    max_per_class_per_shard = int(sampling_cfg.get("max_pixels_per_class_per_shard", 8000))
+    max_per_class_total = int(sampling_cfg.get("max_pixels_per_class_total", 800000))
+
+    train_sources = data_cfg["train_sources"]
+    train_shards = list_shard_sources(root, train_sources, args.limit_train_shards)
+
+    print(f"Run dir: {run_dir}")
+    print(f"Config: {config_path}")
+    print(f"Train shards: {len(train_shards)}")
+    print(f"Sampling per shard/class: {max_per_class_per_shard}")
+    print(f"Global cap per class: {max_per_class_total}")
+
+    rng = np.random.default_rng(seed)
+    x_parts: list[np.ndarray] = []
+    y_parts: list[np.ndarray] = []
+    shard_stats: list[dict[str, Any]] = []
+
+    started = time.perf_counter()
+    for shard_path in tqdm(train_shards, desc="Sampling training pixels", unit="shard"):
+        xs, ys, stats = sample_pixels_from_shard(
+            shard_path=shard_path,
+            ignore_value=ignore_value,
+            scale=scale,
+            max_pixels_per_class_per_shard=max_per_class_per_shard,
+            rng=rng,
+        )
+        shard_stats.append(stats)
+        if xs.size:
+            x_parts.append(xs)
+            y_parts.append(ys)
+
+    if not x_parts:
+        raise RuntimeError("No training pixels sampled.")
+
+    x_train = np.concatenate(x_parts, axis=0)
+    y_train = np.concatenate(y_parts, axis=0)
+    x_train, y_train, global_summary = cap_global_samples(
+        x=x_train,
+        y=y_train,
+        max_pixels_per_class_total=max_per_class_total,
+        seed=seed,
+    )
+
+    print("Training matrix:", x_train.shape, x_train.dtype)
+    print("Training labels:", y_train.shape, y_train.dtype)
+    print("Class counts:", {int(k): int(v) for k, v in zip(*np.unique(y_train, return_counts=True))})
+
+    model = build_model(config)
+    model.fit(x_train, y_train)
+
+    model_path = run_dir / "model.joblib"
+    joblib.dump(model, model_path)
+
+    pd.DataFrame(shard_stats).to_csv(run_dir / "training_sampling_by_shard.csv", index=False)
+    summary = {
+        "status": "OK",
+        "config": relative_path(config_path, root),
+        "run_dir": relative_path(run_dir, root),
+        "model_path": relative_path(model_path, root),
+        "model_type": config["model"]["type"],
+        "train_shards": [relative_path(p, root) for p in train_shards],
+        "sampling": {
+            "max_pixels_per_class_per_shard": max_per_class_per_shard,
+            "max_pixels_per_class_total": max_per_class_total,
+            **global_summary,
+        },
+        "elapsed_seconds": time.perf_counter() - started,
+    }
+    (run_dir / "training_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+
+    config_used = {
+        "config_path": relative_path(config_path, root),
+        "config": config,
+        "resolved_train": {
+            "train_shards": [relative_path(p, root) for p in train_shards],
+            "scale_u16": scale,
+            "ignore_value": ignore_value,
+        },
+    }
+    with (run_dir / "config_used.yaml").open("w", encoding="utf-8") as f:
+        yaml.safe_dump(config_used, f, sort_keys=False, allow_unicode=False)
+
+    print(json.dumps(summary, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
