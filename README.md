@@ -45,10 +45,10 @@ The networks produced 3.11–5.24 connected components per 1,000 ha of mapped ma
 ## Workflow and repository
 
 1. **Imagery** · [Earth Engine](gee/) combines Landsat 8/9 and Sentinel-2 reflectance and EVI2 with valid counts and monthly Sentinel-1 observations. The nominal Input25 design has 14 optical, two count and nine SAR channels on a 30 m grid. **Read the [band-order caveat](docs/inputs.md#band-order-and-reproducibility) before rebuilding inputs.** The archived exporter and the substitution script use different conventions.
-2. **References** · [Preparation](src/v3_direct/) and [V2 scripts](revision_v2/src/) retain the original splits after a 500 m exclusion around external points. The 2,188 retained polygons support 8,400 balanced patches of 256 × 256 pixels.
-3. **Training** · [Tree classifiers](src/experimental_tabular/) sample labelled pixels; [segmentation models](src/experimental_models/) use patches. [Configuration files](revision_v2/experiment_v2/configs/) define the seven runs.
+2. **References** · [Preparation scripts](src/data/) retain the original splits after a 500 m exclusion around external points. The 2,188 retained polygons support 8,400 balanced patches of 256 × 256 pixels.
+3. **Training** · [Tree classifiers](src/models/tabular.py) sample labelled pixels; [segmentation models](src/models/) use patches. [Configuration files](configs/) define the seven runs.
 4. **Prediction and evaluation** · Classify 169 tiles, mosaic, clip to Mato Grosso and calculate geodesic areas. Compare against test labels, external points and municipal PAM/IBGE data. No model-specific threshold selection.
-5. **Spatial comparisons** · [Agreement and location](revision_v2/scientific_enrichment/scripts/), [fragmentation](revision_v2/finalization/scripts/) and [figure scripts](revision_v2/IJRS_scientific_revision/03_figures/scripts/). [Results and provenance](results/README.md) document the archived tables.
+5. **Spatial comparisons** · [Agreement and location](src/spatial_analysis/), [fragmentation](src/spatial_analysis/fragmentation.py) and [figure scripts](src/plotting/). [Results and provenance](results/README.md) document the archived tables.
 
 ## Getting started
 
@@ -59,14 +59,14 @@ python -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 python -m unittest discover -s tests -v
-python revision_v2/src/07_train_all_models_v2.py --help
+python -m src.training.train_models --help
 ```
 
-On Windows PowerShell activate with `.\.venv\Scripts\Activate.ps1` instead. Tests require no private data. To run the experiment, follow the [input checklist](inputs/README.md) and [ordered commands](docs/reproducibility.md). For example, **after** preparing and checking the shards:
+On Windows PowerShell activate with `.\.venv\Scripts\Activate.ps1` instead. Tests require no private data. If PostGIS exports conflicting PROJ paths, see the [environment note](docs/reproducibility.md#environment). To run the experiment, follow the [input checklist](inputs/README.md) and [ordered commands](docs/reproducibility.md). For example, **after** preparing and checking the shards:
 
 ```bash
-python revision_v2/src/07_train_all_models_v2.py --model unet2d --execute
-python revision_v2/src/08_run_v2_posttraining.py --stage evaluate --model unet2d
+python -m src.training.train_models --model unet2d --execute
+python -m src.inference.run --stage evaluate --model unet2d
 ```
 
 The tables and previews can be inspected without training. The manually interpreted polygons and additional derived products are available from the corresponding author upon reasonable request. Original imagery stacks, point files, checkpoints and full-resolution predictions are not distributed here. Exact replication depends on the original inputs, their order and the runtime environment. The historical Git commits describe a different experiment; do not combine their settings or outputs with this release.
