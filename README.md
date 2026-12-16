@@ -1,24 +1,64 @@
-# Second-season maize mapping in Mato Grosso
+# Second-season maize mapping in Mato Grosso, Brazil
 
-**Seven classifiers, one optical–SAR input, one decision threshold.** This repository accompanies *Benchmarking Seven Classification Models for Statewide Second-Season Maize Mapping: A Multi-Criteria Evaluation Using Optical–SAR Data*, submitted to the *International Journal of Remote Sensing*. It describes the 2023 experiment in Mato Grosso, Brazil. The manuscript has not been accepted or published by the journal.
+This repository contains the code, model configurations, results and figures for the 2023 statewide comparison of seven classifiers described in *Benchmarking Seven Classification Models for Statewide Second-Season Maize Mapping: A Multi-Criteria Evaluation Using Optical–SAR Data*.
 
-In Brazil, second-season maize is often sown after soybean harvest. Planting dates vary across the state, so fields of the same crop can look quite different on a single date. We compared pixel classifiers and segmentation networks using the same seasonal observations. We asked three separate questions: how well did each model classify labelled pixels, how closely did its estimated area match agricultural statistics, and **where did the maps disagree?**
+**International Journal of Remote Sensing** · Submitted manuscript
 
-[Results](results/) · [Input25 and data sources](docs/inputs.md) · [Run the workflow](docs/reproducibility.md) · [Model settings](docs/models.md) · [Spatial methods](docs/spatial.md)
+[Benchmark results](#benchmark-results) · [Spatial agreement](#spatial-agreement-and-fragmentation) · [Data sources](docs/inputs.md) · [Reproduction guide](docs/reproducibility.md)
 
-<img src="figures/Figure_01.png" alt="Mato Grosso in Brazil and the distribution of agricultural areas across three biomes" width="650">
+## Scientific context and objectives
 
-*Study area. MapBiomas Collection 10 agricultural areas provide context only. No agricultural mask was applied to the benchmark predictions.*
+In Brazil, farmers often sow second-season maize after harvesting soybean. Differences in planting dates mean that maize fields across Mato Grosso can be at different stages of development on the same observation date.
 
-## Same area, different fields
+We compared two pixel-based classifiers and five semantic segmentation networks using the same seasonal imagery. We asked whether models that classified labelled pixels most accurately also reproduced official planted-area estimates, and whether models with similar statewide totals mapped maize in the same places.
 
-U-Net 2D and HRNet Lite differed by **10,459 ha** in statewide totals. Yet **786,739 ha** were mapped as maize by only one of the two networks. Within municipalities, opposite differences cancelled out over **618,662 ha (78.64%)** of that gross disagreement. Their maize Jaccard index was 0.898. A small difference in totals says little about the location of individual fields.
+## Study area
 
-![Gross disagreement and signed net difference between U-Net 2D and HRNet Lite by municipality](figures/Figure_06.png)
+The analysis covered the entire state of Mato Grosso in 2023. We mapped maize across the state without restricting predictions to a pre-existing agricultural mask.
+
+<p align="center">
+  <img src="figures/Figure_01.png" width="680" alt="Location of Mato Grosso in Brazil and distribution of agricultural land across the state's three biomes">
+</p>
+
+*Figure 1. Study area and agricultural land in 2023. MapBiomas Collection 10 provides geographic context only.*
+
+## Experimental design
+
+**Imagery.** Input25 combines Landsat 8 and 9, Sentinel-2 and Sentinel-1 observations in **25 bands** at a nominal resolution of **30 m** across **169 tiles**.
+
+| Input | Bands | Observations in 2023 |
+|:--|--:|:--|
+| Optical reflectance and EVI2 | 14 | Blue, green, red, NIR, SWIR1, SWIR2 and EVI2 for 1 April–15 May and 1 March–31 May |
+| Synthetic aperture radar (SAR) | 9 | Monthly medians of VV, VH and VV − VH for March, April and May |
+| Valid observation counts | 2 | One count per optical window |
+
+See [Input25 sources and preparation](docs/inputs.md) for the imagery collections, compositing windows and processing steps.
+
+**Reference data.** We retained **2,188 reference polygons** after excluding polygons within 500 m of the **551 external maize points**. The retained polygons kept their original training, validation and test assignments. We sampled **8,400 patches** of 256 × 256 pixels: 6,000 for training, 1,200 for validation and 1,200 for testing. Each split contained equal numbers of positive and negative patches. Unlabelled pixels were ignored.
+
+### Models and decision rule
+
+- **Pixel-based classifiers:** Random Forest and XGBoost used labelled pixels sampled from the training patches.
+- **Semantic segmentation networks:** U-Net 2D, U-Net++, DeepLabV3+, FCN/VGG and HRNet Lite used the spatial context of each patch.
+
+All seven classifiers used a **common probability threshold of 0.50**. Pixels with a predicted maize probability of at least 0.50 were classified as maize. Neither external detections nor agricultural statistics were used to select model-specific thresholds.
+
+[Sampling and model settings](docs/models.md) · [Model configurations](configs/models/)
+
+<details>
+<summary>Figure S2. Statewide binary maize maps for all seven classifiers</summary>
+
+<img src="figures/Figure_S2.png" width="800" alt="Seven statewide maps of maize and non-maize predictions at the common threshold of 0.50">
+
+</details>
 
 ## Benchmark results
 
-All models used a probability threshold of **0.50**. Internal scores refer to labelled test pixels. External detection is the number of detections among 551 map-derived, maize-only reference points. These points cannot measure false positives. Municipal WAPE uses 123 paired planted-area records. The statewide PAM/IBGE benchmark was **7,357,929 ha**.
+The evaluation used three distinct sources of reference information:
+
+- **Internal test pixels:** overall accuracy, maize precision, recall, F1-score and intersection over union (IoU).
+- **External maize points:** detections among 551 maize locations. These positive-only data support estimates of detection and omission, but not false positives.
+- **Planted area:** the Brazilian Institute of Geography and Statistics (IBGE) reported **7,357,929 ha** in its Municipal Agricultural Production survey (PAM). Municipal weighted absolute percentage error (WAPE) uses the 123 municipalities with reported values.
 
 | Model | Overall accuracy | Precision | Recall | F1 | IoU | External detection | Mapped ha | WAPE |
 |:--|--:|--:|--:|--:|--:|--:|--:|--:|
@@ -30,51 +70,107 @@ All models used a probability threshold of **0.50**. Internal scores refer to la
 | Random Forest | 0.9697 | 0.9594 | 0.9719 | 0.9656 | 0.9336 | 462/551 (83.85%) | 8,696,481 | 26.06% |
 | HRNet Lite | 0.9837 | 0.9948 | 0.9680 | 0.9812 | 0.9631 | 432/551 (78.40%) | 7,281,620 | 12.78% |
 
-FCN/VGG had the highest test F1 and external detection. U-Net 2D came closest to the statewide planted area, while HRNet Lite had the lowest municipal WAPE. See the [unrounded table](results/model_results.csv), [municipal differences](figures/Figure_05.png) and [statewide predictions](figures/Figure_S2.png).
+**FCN/VGG** achieved the highest test F1-score (0.9873) and detected the most external maize points (478 of 551). Its mapped area exceeded the statewide PAM estimate by 9.95%. **U-Net 2D** came closest to that estimate (0.89% below), while **HRNet Lite** had the lowest municipal WAPE (12.78%).
 
-### Agreement and fragmentation
+[Full-precision results](results/model_results.csv) · [Municipal comparisons](results/municipal_area_comparison.csv) · [Evaluation definitions](docs/spatial.md)
 
-Of the 10.98 million ha mapped as maize by at least one model, **56.55%** were identified by all seven. The remaining 43.45% received one to six votes. Agreement measures consistency between models, not correctness.
+<p align="center">
+  <img src="figures/Figure_05.png" width="800" alt="Municipal differences between mapped and reported maize area for each of the seven classifiers">
+</p>
 
-<img src="figures/Figure_07.png" alt="Statewide maize vote count, distribution within the union and pairwise Jaccard indices" width="660">
+*Figure 5. Mapped area minus PAM planted area by municipality. Grey indicates missing PAM data.*
 
-The networks produced 3.11–5.24 connected components per 1,000 ha of mapped maize, compared with 446.47–502.31 for the tree classifiers. Components smaller than 1 ha accounted for less than 0.09% of the networks' mapped area and 7.58–8.22% for the tree classifiers. Components are groups of adjacent pixels, not cadastral fields.
+## Spatial agreement and fragmentation
 
-![Component density and share of maize in components smaller than one hectare](figures/Figure_08.png)
+### Similar statewide totals, different locations
 
-## Workflow and repository
+**U-Net 2D and HRNet Lite differed by just 10,459 ha in statewide mapped area, yet 786,739 ha were classified as maize by only one of the two networks.** U-Net 2D alone mapped 398,599 ha, and HRNet Lite alone mapped 388,140 ha. Their maize Jaccard index was 0.898.
 
-1. **Imagery** · See [Input25 data sources and preparation](docs/inputs.md).
-2. **References** · [Preparation scripts](src/data/) retain the original splits after a 500 m exclusion around external points. The 2,188 retained polygons support 8,400 balanced patches of 256 × 256 pixels.
-3. **Training** · [Tree classifiers](src/training/tabular.py) sample labelled pixels; [segmentation models](src/models/) use patches. [Configuration files](configs/) define the seven runs.
-4. **Prediction and evaluation** · Classify 169 tiles, mosaic, clip to Mato Grosso and calculate geodesic areas. Compare against test labels, external points and municipal PAM/IBGE data. No model-specific threshold selection.
-5. **Spatial comparisons** · [Agreement and location](src/spatial_analysis/), [fragmentation](src/spatial_analysis/fragmentation.py) and [figure scripts](src/plotting/). [Results and provenance](results/README.md) document the archived tables.
+Within a municipality, areas mapped exclusively by one network can offset areas mapped exclusively by the other. For this pair, **618,662 ha (78.64%)** of gross disagreement cancelled out when the maps were compared through municipal totals. The two panels below show what the net area difference conceals.
+
+<p align="center">
+  <img src="figures/Figure_06.png" width="780" alt="Gross spatial disagreement and net mapped area difference between U-Net 2D and HRNet Lite by municipality">
+</p>
+
+*Figure 6. Gross disagreement counts all locations where only one network mapped maize. The signed net difference subtracts the HRNet Lite area from the U-Net 2D area in each municipality.*
+
+[Municipal decomposition](results/unet_hrnet_location.csv) · [Pairwise areas and overlap](results/pairwise_agreement.csv)
+
+### Agreement across all seven classifiers
+
+Of the 10.98 million ha mapped as maize by at least one classifier, **56.55%** were mapped by all seven and **14.02%** by only one. Pairwise maize Jaccard indices ranged from 0.674 (DeepLabV3+ and Random Forest) to 0.898 (U-Net 2D and HRNet Lite).
+
+These comparisons measure **agreement between maps**. Without an independent reference at the locations where predictions differ, disagreement does not establish which classifier was correct.
+
+<p align="center">
+  <img src="figures/Figure_07.png" width="610" alt="Statewide count of classifiers mapping maize, distribution of positive votes and pairwise maize Jaccard matrix">
+</p>
+
+*Figure 7. Each positive vote represents one classifier mapping a pixel as maize. The bar chart uses the area mapped by at least one classifier as its denominator.*
+
+[Vote distribution](results/model_agreement_votes.csv) · [Jaccard matrix](results/jaccard_matrix.csv)
+
+### Fragmentation of mapped maize
+
+We grouped maize pixels connected along an edge or a corner into components. The segmentation networks produced **3.11–5.24 components per 1,000 ha** of mapped maize, compared with **446.47–502.31** for the tree classifiers. Components smaller than 1 ha accounted for less than 0.09% of mapped maize area for each network and 7.58–8.22% for the tree classifiers.
+
+<p align="center">
+  <img src="figures/Figure_08.png" width="760" alt="Component density and percentage of maize area in components smaller than one hectare for each classifier">
+</p>
+
+*Figure 8. [Fragmentation metrics](results/fragmentation_metrics.csv) describe the spatial pattern of predicted pixels. A connected component need not correspond to an individual field.*
+
+## Repository structure
+
+```text
+configs/            Model and workflow settings
+docs/               Data sources, methods and reproduction guide
+figures/            Scientific figure previews
+gee/                Google Earth Engine export script
+inputs/             Local input requirements
+results/            Archived benchmark tables
+src/
+  data/             Input preparation, references, patches and quality control
+  models/           Classifier definitions and segmentation architectures
+  training/         Pixel-based and segmentation training
+  inference/        Tile prediction, mosaicking and state clipping
+  evaluation/       Internal, external and area comparisons
+  spatial_analysis/ Agreement, location and fragmentation
+  plotting/         Figure generation
+  utils/            File and raster utilities
+tests/              Tests using public tables and synthetic data
+```
 
 ## Getting started
 
-From the repository root with Python 3.11:
+The [archived tables](results/README.md) and [figure previews](figures/README.md) can be viewed without installing software. To run the tests, start in the repository root with Python 3.11:
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 python -m unittest discover -s tests -v
-python -m src.training.train_models --help
 ```
 
-On Windows PowerShell activate with `.\.venv\Scripts\Activate.ps1` instead. Tests require no private data. If PostGIS exports conflicting PROJ paths, see the [environment note](docs/reproducibility.md#environment). To run the experiment, follow the [input checklist](inputs/README.md) and [ordered commands](docs/reproducibility.md). For example, **after** preparing and checking the shards:
+On Windows PowerShell, replace the activation line with `.\.venv\Scripts\Activate.ps1`. The tests do not require private data.
+
+To reproduce the experiment, follow the [input checklist](inputs/README.md) and [reproduction guide](docs/reproducibility.md). For example, after preparing the inputs and checking the patch shards, train U-Net 2D and evaluate it on the labelled validation and test pixels:
 
 ```bash
 python -m src.training.train_models --model unet2d --execute
 python -m src.evaluation.internal --model unet2d
 ```
 
-The tables and previews can be inspected without training. The manually interpreted polygons and additional derived products are available from the corresponding author upon reasonable request. Original imagery stacks, point files, checkpoints and full-resolution predictions are not distributed here. Exact replication depends on the original inputs and the runtime environment.
+The guide also covers statewide inference, municipal evaluation and [spatial analysis starting from classified maps](docs/reproducibility.md#starting-with-classified-maps).
 
-## Authors and citation
+## Data availability
 
-Rafael Nectoux Paranhos, Kênia Samara Mourão Santos, Paulo Domingos Pires Teixeira Junior and Eliseu José Weber. *Benchmarking Seven Classification Models for Statewide Second-Season Maize Mapping: A Multi-Criteria Evaluation Using Optical–SAR Data*. Submitted manuscript, International Journal of Remote Sensing.
+The manually interpreted reference polygons and additional derived products are available from the corresponding author upon reasonable request. The repository does not distribute the original polygons, external point files, full imagery stacks, model checkpoints or full-resolution predictions. See [data sources and access](docs/inputs.md#other-sources) for the public source datasets.
 
-[Earlier SSRN preprint](https://doi.org/10.2139/ssrn.7316547) · [Software citation](CITATION.cff). The preprint DOI does not identify the submitted revision. Cite the software commit used.
+## Authors, citation and licence
 
-The [MIT licence](LICENSE) applies to the project code. It does not grant rights to third-party imagery, source datasets or article artwork. Consult the [data sources](docs/inputs.md) and [figure credits](figures/README.md) before reuse.
+Rafael Nectoux Paranhos, Kênia Samara Mourão Santos, Paulo Domingos Pires Teixeira Junior and Eliseu José Weber. *Benchmarking Seven Classification Models for Statewide Second-Season Maize Mapping: A Multi-Criteria Evaluation Using Optical–SAR Data*. Submitted manuscript, *International Journal of Remote Sensing*.
+
+The [SSRN preprint](https://doi.org/10.2139/ssrn.7316547) is an earlier version of the work. For the software, use [CITATION.cff](CITATION.cff) and identify the Git commit used.
+
+The [MIT licence](LICENSE) covers the project code. It does not extend to third-party imagery, source datasets or article artwork. See the [data sources](docs/inputs.md) and [figure credits](figures/README.md).
