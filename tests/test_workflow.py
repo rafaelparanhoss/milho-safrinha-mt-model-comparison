@@ -10,8 +10,8 @@ import rasterio
 from rasterio.transform import from_origin
 import torch
 
-from src.data import prepare, reference
-from src.evaluation import segmentation, tabular
+from src.data import reference
+from src.evaluation.internal import SegmentationCounts, TabularCounts
 from src.evaluation.municipal import paired_metrics
 from src.inference import run as prediction
 from src.models.catalog import MODEL_ORDER, MODEL_SLUG
@@ -21,11 +21,11 @@ from src.utils.files import ROOT
 
 class Workflow(unittest.TestCase):
     def test_groups_and_dispatch(self):
-        with patch("sys.argv", ["prepare", "references"]), patch.object(prepare.split, "main", return_value=0), \
+        with patch("sys.argv", ["reference"]), patch.object(reference, "split_samples", return_value=0), \
                 patch.object(reference, "subset_points", return_value=None) as points, \
                 patch.object(reference, "measure_proximity", return_value=0), \
                 patch.object(reference, "filter_polygons", return_value=0) as selection:
-            self.assertEqual(prepare.main(), 0)
+            self.assertEqual(reference.main(), 0)
             points.assert_called_once()
             selection.assert_called_once()
         with patch("sys.argv", ["run", "--model", "unet2d", "--stage", "map"]), \
@@ -34,14 +34,14 @@ class Workflow(unittest.TestCase):
             self.assertEqual([call.args[1] for call in stage.call_args_list], ["infer", "mosaic"])
 
     def test_threshold_and_ignore(self):
-        for backend, array in ((tabular, np.asarray), (segmentation, torch.tensor)):
-            c = backend.Confusion()
+        for counts, array in ((TabularCounts, np.asarray), (SegmentationCounts, torch.tensor)):
+            c = counts()
             c.update(array([0.5, 0.4, 0.7, 0.1, 0.9]), array([1, 1, 0, 0, 255]),
                      array([True, True, True, True, False]), 0.5)
             self.assertEqual(c.metrics()["valid_pixels"], 4)
             self.assertEqual(c.metrics()["f1"], 0.5)
             self.assertEqual(c.metrics()["iou"], 1 / 3)
-            self.assertEqual(backend.Confusion().metrics()["precision"], 0.0)
+            self.assertEqual(counts().metrics()["precision"], 0.0)
 
     def test_pam_zero_is_not_missing(self):
         group = pd.DataFrame({"pam_planted_area_ha": [10.0, 0.0, None],

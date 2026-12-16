@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import yaml
 from src.training import train_models
-from src.evaluation import municipal_inputs as common
+from src.evaluation import municipal as common
 from src.spatial_analysis import fragmentation
 from src.utils.files import OUTPUTS
 
@@ -64,9 +64,9 @@ class Benchmark(unittest.TestCase):
                 common.scenario_thresholds(ROOT)
 
     def test_summary(self):
-        models = {r["model"]: r for r in rows("model_results_v2")}
+        models = {r["model"]: r for r in rows("model_results")}
         self.assertEqual(len(models), 7)
-        municipal = rows("municipal_long")
+        municipal = rows("municipal_area_comparison")
         self.assertEqual(len(municipal), 987)
         for name, record in models.items():
             self.assertEqual(int(record["external_detected"]) + int(record["external_omitted"]), 551)
@@ -78,7 +78,7 @@ class Benchmark(unittest.TestCase):
             error = sum(abs(float(x["mapped_area_ha"]) - float(x["pam_planted_area_ha"])) for x in paired)
             self.assertAlmostEqual(100 * error / sum(float(x["pam_planted_area_ha"]) for x in paired),
                                    float(record["municipal_WAPE"]))
-        fragments = rows("fragmentation_metrics_v2")
+        fragments = rows("fragmentation_metrics")
         self.assertEqual(len(fragments), 7)
         for r in fragments:
             self.assertEqual((float(r["threshold"]), int(r["connectivity"])), (0.5, 8))
@@ -87,13 +87,13 @@ class Benchmark(unittest.TestCase):
     def test_agreement_tables(self):
         matrix = {r[""]: r for r in rows("jaccard_matrix")}
         self.assertEqual(len(matrix), 7)
-        pairs = rows("pairs")
+        pairs = rows("pairwise_agreement")
         self.assertEqual(len(pairs), 21)
         for r in pairs:
             a, b = r["model_A"], r["model_B"]
             self.assertAlmostEqual(float(matrix[a][b]), float(matrix[b][a]))
             self.assertAlmostEqual(float(matrix[a][b]), float(r["intersection_ha"]) / float(r["union_ha"]))
-        votes = rows("votes")
+        votes = rows("model_agreement_votes")
         self.assertEqual([int(x["votes"]) for x in votes], list(range(8)))
         self.assertAlmostEqual(sum(float(x["pct_union"]) for x in votes[1:]), 100)
         pair = next(x for x in pairs if x["model_A"] == "U-Net 2D" and x["model_B"] == "HRNet Lite")

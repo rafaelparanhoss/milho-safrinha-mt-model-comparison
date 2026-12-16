@@ -1,11 +1,5 @@
 from __future__ import annotations
 
-from src.utils.files import ROOT, resolve_path, relative_path, load_yaml
-from src.data.shards import list_shard_sources
-from src.models.losses import LossConfig, resolve_loss_config, masked_loss
-from src.evaluation.classification_metrics import safe_div
-from src.utils.device import select_device
-
 import argparse
 import bisect
 import json
@@ -25,13 +19,16 @@ from tqdm import tqdm
 
 try:
     import torch
+    import torch.nn.functional as F
     from torch import nn
     from torch.amp import GradScaler, autocast
     from torch.utils.data import Dataset
 except ModuleNotFoundError as exc:
     raise SystemExit("PyTorch is not installed. Install the dependencies in requirements.txt.") from exc
 
-from src.models.factory import build_model
+from src.evaluation.internal import safe_div
+from src.models.factory import build_model, select_device
+from src.utils.files import ROOT, list_shard_sources, load_yaml, relative_path, resolve_path
 
 
 @dataclass
@@ -150,9 +147,8 @@ class MetricAccumulator:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Train a configured model on provisional input25 shards.")
+    parser = argparse.ArgumentParser(description="Train a configured model on Input25 shards.")
     parser.add_argument("--config", required=True)
-    parser.add_argument("--stage", choices=["base", "new_tiles", "supplemental"], default=None)
     parser.add_argument("--init-checkpoint", default=None)
     parser.add_argument("--max-epochs", type=int, default=None)
     parser.add_argument("--limit-train-shards", type=int, default=None)
@@ -171,7 +167,61 @@ def set_seed(seed: int) -> None:
     torch.backends.cudnn.deterministic = True
 
 
-# Coverage and label quality are checked by src.data.prepare samples.
+@dataclass(frozen=True)
+class LossConfig:
+    mode: str
+    bce_weight: float
+    dice_weight: float
+    tversky_weight: float
+    tversky_alpha: float
+    tversky_beta: float
+
+
+def resolve_loss_config(train_config: dict[str, Any]) -> LossConfig:
+    raw = train_config.get("loss", "bce_dice")
+    loss = raw if isinstance(raw, dict) else {"type": raw}
+    mode = str(loss.get("type", "bce_dice")).lower()
+    if mode not in {"bce", "dice", "bce_dice", "bce_tversky"}:
+        raise ValueError("loss type must be one of: bce, dice, bce_dice, bce_tversky")
+    return LossConfig(
+        mode=mode,
+        bce_weight=float(loss.get("bce_weight", 1.0)),
+        dice_weight=float(loss.get("dice_weight", 0.3)),
+        tversky_weight=float(loss.get("tversky_weight", 0.3)),
+        tversky_alpha=float(loss.get("tversky_alpha", 0.7)),
+        tversky_beta=float(loss.get("tversky_beta", 0.3)),
+    )
+
+
+def masked_loss(logits: torch.Tensor, target: torch.Tensor, valid_mask: torch.Tensor, loss_config: LossConfig, eps: float = 1.0e-6) -> torch.Tensor:
+    valid_sum = valid_mask.sum().clamp_min(1.0)
+    bce = F.binary_cross_entropy_with_logits(logits, target, reduction="none")
+    bce = (bce * valid_mask).sum() / valid_sum
+    probs = torch.sigmoid(logits) * valid_mask
+    target_valid = target * valid_mask
+    intersection = (probs * target_valid).sum(dim=(1, 2, 3))
+    denominator = probs.sum(dim=(1, 2, 3)) + target_valid.sum(dim=(1, 2, 3))
+    dice = 1.0 - ((2.0 * intersection + eps) / (denominator + eps))
+    dice = dice.mean()
+    false_positive = (probs * (1.0 - target_valid) * valid_mask).sum(dim=(1, 2, 3))
+    false_negative = ((1.0 - probs) * target_valid * valid_mask).sum(dim=(1, 2, 3))
+    tversky = 1.0 - (
+        (intersection + eps)
+        / (
+            intersection
+            + loss_config.tversky_alpha * false_positive
+            + loss_config.tversky_beta * false_negative
+            + eps
+        )
+    )
+    tversky = tversky.mean()
+    if loss_config.mode == "bce":
+        return bce
+    if loss_config.mode == "dice":
+        return dice
+    if loss_config.mode == "bce_tversky":
+        return loss_config.bce_weight * bce + loss_config.tversky_weight * tversky
+    return loss_config.bce_weight * bce + loss_config.dice_weight * dice
 
 
 def run_epoch(model: nn.Module, dataset: ShardPatchDataset, optimizer: torch.optim.Optimizer | None, scaler: GradScaler | None, device: torch.device, batch_size: int, threshold: float, loss_config: LossConfig, seed: int, epoch: int, split: str, use_amp: bool, grad_clip_norm: float | None, stop_on_nan: bool, grad_accum_steps: int = 1) -> dict[str, float]:
@@ -241,15 +291,6 @@ def main() -> int:
     root = ROOT
     config_path = resolve_path(root, args.config)
     config = load_yaml(config_path)
-    stage_config: dict[str, Any] = {}
-    if args.stage:
-        stages = dict(config.get("incremental_stages", {}))
-        if args.stage not in stages:
-            raise KeyError(f"Stage {args.stage!r} not found in incremental_stages.")
-        stage_config = dict(stages[args.stage])
-        config["data"]["train_sources"] = stage_config["train_sources"]
-        config["train"] = {**dict(config.get("train", {})), **dict(stage_config.get("train", {}))}
-        config["optimizer"] = {**dict(config.get("optimizer", {})), **dict(stage_config.get("optimizer", {}))}
     train_config = dict(config.get("train", {}))
     data_config = dict(config.get("data", {}))
     model_config = dict(config.get("model", {}))
@@ -272,7 +313,7 @@ def main() -> int:
     stop_on_nan = bool(train_config.get("stop_on_nan", True))
     loss_config = resolve_loss_config(train_config)
     best_metric_name = str(train_config.get("save_best_metric", "val_f1"))
-    init_checkpoint_value = args.init_checkpoint or stage_config.get("init_checkpoint")
+    init_checkpoint_value = args.init_checkpoint
     init_checkpoint_path = resolve_path(root, init_checkpoint_value) if init_checkpoint_value else None
     if init_checkpoint_path and not init_checkpoint_path.exists():
         raise FileNotFoundError(f"Initial checkpoint not found: {init_checkpoint_path}")
@@ -326,8 +367,6 @@ def main() -> int:
         "cli_overrides": vars(args),
         "initialized_from": relative_path(init_checkpoint_path, root) if init_checkpoint_path else None,
     }
-    if args.stage:
-        run_config["incremental_stage"] = args.stage
     with (run_dir / "config_used.yaml").open("w", encoding="utf-8") as f:
         yaml.safe_dump(run_config, f, sort_keys=False, allow_unicode=False)
 
@@ -335,7 +374,7 @@ def main() -> int:
     if device.type == "cuda":
         print(f"GPU: {torch.cuda.get_device_name(device)}")
     print(f"Run dir: {run_dir}")
-    mode = f"stage {args.stage}" if args.stage else "direct training"
+    mode = "direct training"
     print(f"Mode: {mode} | initialized_from: {relative_path(init_checkpoint_path, root) if init_checkpoint_path else 'random weights'}")
     print(f"Train shards: {len(train_shards)} patches={len(train_dataset)}")
     print(f"Val shards: {len(val_shards)} patches={len(val_dataset)}")

@@ -30,7 +30,7 @@ All models used a probability threshold of **0.50**. Internal scores refer to la
 | Random Forest | 0.9697 | 0.9594 | 0.9719 | 0.9656 | 0.9336 | 462/551 (83.85%) | 8,696,481 | 26.06% |
 | HRNet Lite | 0.9837 | 0.9948 | 0.9680 | 0.9812 | 0.9631 | 432/551 (78.40%) | 7,281,620 | 12.78% |
 
-FCN/VGG had the highest test F1 and external detection. U-Net 2D came closest to the statewide planted area, while HRNet Lite had the lowest municipal WAPE. See the [unrounded table](results/model_results_v2.csv), [municipal differences](figures/Figure_05.png) and [statewide predictions](figures/Figure_S2.png).
+FCN/VGG had the highest test F1 and external detection. U-Net 2D came closest to the statewide planted area, while HRNet Lite had the lowest municipal WAPE. See the [unrounded table](results/model_results.csv), [municipal differences](figures/Figure_05.png) and [statewide predictions](figures/Figure_S2.png).
 
 ### Agreement and fragmentation
 
@@ -44,9 +44,9 @@ The networks produced 3.11–5.24 connected components per 1,000 ha of mapped ma
 
 ## Workflow and repository
 
-1. **Imagery** · [Earth Engine](gee/) combines Landsat 8/9 and Sentinel-2 reflectance and EVI2 with valid counts and monthly Sentinel-1 observations. The nominal Input25 design has 14 optical, two count and nine SAR channels on a 30 m grid. **Read the [band-order caveat](docs/inputs.md#band-order-and-reproducibility) before rebuilding inputs.** The archived exporter and the substitution script use different conventions.
+1. **Imagery** · See [Input25 data sources and preparation](docs/inputs.md).
 2. **References** · [Preparation scripts](src/data/) retain the original splits after a 500 m exclusion around external points. The 2,188 retained polygons support 8,400 balanced patches of 256 × 256 pixels.
-3. **Training** · [Tree classifiers](src/models/tabular.py) sample labelled pixels; [segmentation models](src/models/) use patches. [Configuration files](configs/) define the seven runs.
+3. **Training** · [Tree classifiers](src/training/tabular.py) sample labelled pixels; [segmentation models](src/models/) use patches. [Configuration files](configs/) define the seven runs.
 4. **Prediction and evaluation** · Classify 169 tiles, mosaic, clip to Mato Grosso and calculate geodesic areas. Compare against test labels, external points and municipal PAM/IBGE data. No model-specific threshold selection.
 5. **Spatial comparisons** · [Agreement and location](src/spatial_analysis/), [fragmentation](src/spatial_analysis/fragmentation.py) and [figure scripts](src/plotting/). [Results and provenance](results/README.md) document the archived tables.
 
@@ -66,10 +66,10 @@ On Windows PowerShell activate with `.\.venv\Scripts\Activate.ps1` instead. Test
 
 ```bash
 python -m src.training.train_models --model unet2d --execute
-python -m src.inference.run --stage evaluate --model unet2d
+python -m src.evaluation.internal --model unet2d
 ```
 
-The tables and previews can be inspected without training. The manually interpreted polygons and additional derived products are available from the corresponding author upon reasonable request. Original imagery stacks, point files, checkpoints and full-resolution predictions are not distributed here. Exact replication depends on the original inputs, their order and the runtime environment. The historical Git commits describe a different experiment; do not combine their settings or outputs with this release.
+The tables and previews can be inspected without training. The manually interpreted polygons and additional derived products are available from the corresponding author upon reasonable request. Original imagery stacks, point files, checkpoints and full-resolution predictions are not distributed here. Exact replication depends on the original inputs and the runtime environment.
 
 ## Authors and citation
 

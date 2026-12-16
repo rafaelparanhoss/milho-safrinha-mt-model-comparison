@@ -5,11 +5,10 @@ from pathlib import Path
 
 import rasterio
 
-from src.inference.clip import measure
-from src.models.catalog import MODEL_ORDER, MODEL_SLUG
+from src.inference.postprocess import measure
+from src.models.catalog import MODEL_ORDER, MODEL_SLUG, state_maps
 from src.spatial_analysis import agreement, fragmentation
 from src.utils.files import ROOT, CHECKS, sha256_file
-from src.utils.maps import state_maps
 
 
 def inputs(maps_dir):

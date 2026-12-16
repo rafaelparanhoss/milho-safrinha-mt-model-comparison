@@ -136,13 +136,13 @@ def run(M, directory):
         save(long[long.ha > 0], 'municipal_patterns')
         vt = votes[:128]
         den = area(vt > 0)
-        save(pd.DataFrame([dict(votes=k, ha=area(vt == k), pixels=histo[vt == k].sum(), pct_state=100 * area(vt == k) / ha.sum(), pct_union=100 * area(vt == k) / den if k else np.nan) for k in range(8)]), 'votes')
+        save(pd.DataFrame([dict(votes=k, ha=area(vt == k), pixels=histo[vt == k].sum(), pct_state=100 * area(vt == k) / ha.sum(), pct_union=100 * area(vt == k) / den if k else np.nan) for k in range(8)]), 'model_agreement_votes')
         fam = pd.DataFrame(dict(nn=NN[:128], trees=PP[:128], ha=ha)).groupby(['nn', 'trees'], as_index=False).sum()
         fam['network_fraction'] = fam.nn / 5
         fam['tree_fraction'] = fam.trees / 2
         save(fam, 'family_overlap')
         pairs, matrix = pairwise_metrics(ha, names)
-        save(pd.DataFrame(pairs), 'pairs')
+        save(pd.DataFrame(pairs), 'pairwise_agreement')
         pd.DataFrame(matrix, index=names, columns=names).to_csv(T / 'jaccard_matrix.csv')
         fields = {'joint_model_bits': bits, 'maize_vote_count': votes, 'symmetric_minority_votes': np.minimum(votes, 7 - votes), 'network_agreement_pct': NN * 20, 'tree_agreement_pct': PP * 50}
         for key, lut in fields.items():

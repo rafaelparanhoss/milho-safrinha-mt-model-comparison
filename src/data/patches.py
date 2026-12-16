@@ -1,29 +1,100 @@
 from __future__ import annotations
 
-from src.utils.files import ROOT, load_yaml
-
 import argparse
 import json
 import math
 import random
+import re
 from collections import defaultdict
 from pathlib import Path
 
+import geopandas as gpd
 import numpy as np
 import pandas as pd
 import rasterio
+from rasterio.features import rasterize
 from rasterio.windows import Window
+from shapely.geometry import box
+
+from src.utils.files import ROOT, load_yaml
 
 
 SPLIT_BANDS = {"train": 1, "test": 2, "val": 3}
 
 
-def parse_args(argv=None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Build spatially balanced direct Input25 training shards.")
-    parser.add_argument("--config", default="configs/patches.yaml")
-    parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument("--overwrite", action="store_true")
-    return parser.parse_args(argv)
+TILE_RE = re.compile(r"(x[-+]?\d+(?:p\d+)?_y[-+]?\d+(?:p\d+)?)", re.I)
+
+
+def tile_id(path: Path) -> str:
+    matches = TILE_RE.findall(path.stem)
+    return matches[-1].lower()
+
+
+def rasterize_labels(args) -> int:
+    root = ROOT
+    config = load_yaml(root / args.labels_config)
+    samples_path = root / config["samples_split_gpkg"]
+    if not samples_path.exists():
+        raise FileNotFoundError(f"Create the processed split first: {samples_path}")
+    samples = gpd.read_file(samples_path, layer=config["samples_split_layer"])
+    output_dir = root / config["gt_dir"]
+    manifest_dir = root / config["manifest_dir"]
+    output_dir.mkdir(parents=True, exist_ok=True)
+    manifest_dir.mkdir(parents=True, exist_ok=True)
+    rows = []
+
+    for input_path in sorted((root / config["input_dir"]).glob("*.tif")):
+        with rasterio.open(input_path) as src:
+            local = samples.to_crs(src.crs)
+            local = local[local.geometry.intersects(box(*src.bounds))]
+            output_path = output_dir / f"gt_{tile_id(input_path)}.tif"
+            if local.empty:
+                status = "no_samples"
+            elif args.dry_run:
+                status = "dry_run"
+            elif output_path.exists() and not args.overwrite:
+                status = "skipped_existing"
+            else:
+                status = "created"
+                profile = src.profile.copy()
+                profile.update(driver="GTiff", count=3, dtype="uint8", nodata=255, compress="deflate", tiled=True)
+                with rasterio.open(output_path, "w", **profile) as dst:
+                    for split, band in SPLIT_BANDS.items():
+                        selected = local[local[config["split_field"]] == split]
+                        array = rasterize(
+                            zip(selected.geometry, selected[config["class_field"]].astype(int)),
+                            out_shape=(src.height, src.width),
+                            transform=src.transform,
+                            fill=int(config["ignore_value"]),
+                            dtype="uint8",
+                            all_touched=bool(config["rasterize"]["all_touched"]),
+                        )
+                        dst.write(array, band)
+                        dst.set_band_description(band, f"gt_{split}")
+            rows.append(
+                {
+                    "tile_id": tile_id(input_path),
+                    "input_path": str(input_path),
+                    "gt_path": str(output_path),
+                    "n_samples": len(local),
+                    "n_train": int((local[config["split_field"]] == "train").sum()) if len(local) else 0,
+                    "n_test": int((local[config["split_field"]] == "test").sum()) if len(local) else 0,
+                    "n_val": int((local[config["split_field"]] == "val").sum()) if len(local) else 0,
+                    "status": status,
+                }
+            )
+    manifest = pd.DataFrame(rows)
+    manifest_path = manifest_dir / "gt_rasterization_manifest.csv"
+    manifest.to_csv(manifest_path, index=False)
+    summary = {
+        "input_tiles": len(manifest),
+        "tiles_with_samples": int((manifest["n_samples"] > 0).sum()),
+        "status": manifest["status"].value_counts().to_dict(),
+        "manifest": str(manifest_path),
+    }
+    (manifest_dir / "gt_rasterization_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    print(json.dumps(summary, indent=2))
+    return 0
 
 
 def round_robin_select(
@@ -178,8 +249,7 @@ def write_summary(path: Path, dry_run: bool, config: dict, stats: dict, tile_rep
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def main(argv=None) -> int:
-    args = parse_args(argv)
+def generate_patches(args) -> int:
     root = ROOT
     config = load_yaml(root / args.config)
     strategy = str(config.get("sampling_strategy", "round_robin_tiles"))
@@ -307,6 +377,109 @@ def main(argv=None) -> int:
     (output_manifest_dir / "shards_summary.json").write_text(json.dumps(stats, indent=2), encoding="utf-8")
     write_summary(summary_path, False, config, stats, tile_report)
     print(json.dumps(stats, indent=2))
+    return 0
+
+
+def check_shards(config_path) -> int:
+    root = ROOT
+    config = load_yaml(root / config_path)
+    shards_dir = root / config["shards_dir"]
+    ignore_value = int(config["ignore_value"])
+    allowed_values = {0, 1, ignore_value}
+    rows = []
+
+    for split in ("train", "test", "val"):
+        for path in sorted((shards_dir / split).glob("*.npz")):
+            row = {"split": split, "path": str(path), "size_bytes": path.stat().st_size, "status": "ok"}
+            try:
+                with np.load(path, allow_pickle=False) as data:
+                    x = data["X"]
+                    y = data["Y"]
+                values, counts = np.unique(y, return_counts=True)
+                unique = {int(value): int(count) for value, count in zip(values, counts)}
+                row.update(
+                    {
+                        "patches": int(x.shape[0]),
+                        "x_shape": str(tuple(x.shape)),
+                        "y_shape": str(tuple(y.shape)),
+                        "x_dtype": str(x.dtype),
+                        "y_dtype": str(y.dtype),
+                        "x_min": float(x.min()),
+                        "x_max": float(x.max()),
+                        "y_values": "|".join(str(value) for value in sorted(unique)),
+                        "pixels_0": unique.get(0, 0),
+                        "pixels_1": unique.get(1, 0),
+                        "pixels_255": unique.get(ignore_value, 0),
+                    }
+                )
+                problems = []
+                if x.ndim != 4 or x.shape[1:] != (int(config["patch_size"]), int(config["patch_size"]), int(config["input_channels"])):
+                    problems.append("unexpected X shape")
+                if y.shape != x.shape[:3]:
+                    problems.append("X/Y shape mismatch")
+                if x.dtype != np.float32 or y.dtype != np.uint8:
+                    problems.append("unexpected dtype")
+                if not np.isfinite(x).all() or float(x.min()) < 0.0 or float(x.max()) > 1.0:
+                    problems.append("invalid X range or NaN")
+                if not set(unique).issubset(allowed_values):
+                    problems.append("unexpected Y values")
+                if problems:
+                    row["status"] = "; ".join(problems)
+            except Exception as exc:
+                row["status"] = f"{type(exc).__name__}: {exc}"
+            rows.append(row)
+
+    frame = pd.DataFrame(rows)
+    by_file_path = root / config["shard_qc_by_file_report"]
+    summary_path = root / config["shard_qc_summary_report"]
+    by_file_path.parent.mkdir(parents=True, exist_ok=True)
+    summary_path.parent.mkdir(parents=True, exist_ok=True)
+    frame.to_csv(by_file_path, index=False)
+
+    ok = frame["status"].eq("ok")
+    summary = {
+        "status": "PASS" if bool(ok.all()) and len(frame) else "FAIL",
+        "shards_total": len(frame),
+        "shards_ok": int(ok.sum()),
+        "shards_failed": int((~ok).sum()),
+        "by_split": {
+            split: {
+                "shards": int(len(group)),
+                "patches": int(group["patches"].sum()),
+                "size_bytes": int(group["size_bytes"].sum()),
+                "pixels_0": int(group["pixels_0"].sum()),
+                "pixels_1": int(group["pixels_1"].sum()),
+                "pixels_255": int(group["pixels_255"].sum()),
+                "x_min": float(group["x_min"].min()),
+                "x_max": float(group["x_max"].max()),
+            }
+            for split, group in frame[ok].groupby("split")
+        },
+        "failed_files": frame.loc[~ok, ["path", "status"]].to_dict("records"),
+    }
+    summary_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    print(json.dumps(summary, indent=2))
+    return 0 if summary["status"] == "PASS" else 2
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Rasterize reference labels, generate balanced shards and check them.")
+    parser.add_argument("--stage", choices=["all", "labels", "patches", "quality"], default="all")
+    parser.add_argument("--labels-config", default="configs/labels.yaml")
+    parser.add_argument("--config", default="configs/patches.yaml")
+    parser.add_argument("--dry-run", action="store_true", help="Preview only the first selected preparation step")
+    parser.add_argument("--overwrite", action="store_true")
+    args = parser.parse_args()
+    if args.stage in ("all", "labels"):
+        status = rasterize_labels(args)
+        if status or args.dry_run:
+            return status
+    if args.stage in ("all", "patches"):
+        status = generate_patches(args)
+        if status or args.dry_run:
+            return status
+    if args.stage in ("all", "quality"):
+        return check_shards(args.config)
     return 0
 
 

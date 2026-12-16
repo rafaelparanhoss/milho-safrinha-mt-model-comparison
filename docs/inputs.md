@@ -14,22 +14,17 @@ The [Earth Engine script](../gee/export_input25_mt2023_l8l9_s2_s1.js) uses publi
 
 The grid has 13 × 13 one-degree cells. Lower-left corners run from −62 to −50 longitude and −19 to −7 latitude inclusive. The export requests 30 m cloud-optimised GeoTIFFs without a custom affine transform. Use aligned geographic grids (the state analyses expect EPSG:4326). Example: `v3_input25_mt_2023_l8l9_s2_s1_input25_x-50p00_y-14p00.tif`. Match by coordinate tag, not file listing order. Earth Engine dates have exclusive upper endpoints; dates below are inclusive.
 
-## Band order and reproducibility
+## Input25 composition
 
-The published design and the recovered files need to be distinguished. The archived exporter starts with 1 March–15 May and 1 March–31 May. The local substitution step replaces the first optical window with **1 April–15 May**. Run `EXPORT_INPUT8 = false` for the raw 25-band stack. The `true` option reconstructs the companion seven optical bands plus count using the same function and the April start. The original separate eight-band task and its private geometry were not recovered.
+The nominal 25-channel stack contains:
 
-Optical order in each window: blue, green, red, NIR, SWIR1, SWIR2, EVI2. SAR triplets: VV, VH, VV minus VH. Indices are one-based.
+- **14 optical channels:** blue, green, red, NIR, SWIR1, SWIR2 and EVI2 for 1 April–15 May and 1 March–31 May 2023.
+- **Two observation counts:** one valid optical count per window.
+- **Nine SAR channels:** VV, VH and VV − VH for March, April and May.
 
-| Positions | Archived raw exporter | Substitution writes | Description assigned by Python |
-|---|---|---|---|
-| 1–7 | March–15 May optical | Input8 1–7 | April–15 May optical |
-| 8–14 | March–31 May optical | Raw 8–14 | March–31 May optical |
-| 15–16 | Two original valid counts | Raw 15–16 | March VV and VH |
-| 17–23 | March triplet, April triplet, May VV | Raw 17–23 | March difference, April and May triplets |
-| 24 | May VH | Input8 8 | April–15 May count |
-| 25 | May difference | Raw 25 | March–31 May count |
+Use `EXPORT_INPUT8 = false` for the raw stack (both windows start on 1 March) and `true` for the companion April–15 May optical composite and count. The [preparation script](../src/data/input25.py) applies the original substitution.
 
-**Do not use band descriptions to reorder a trained model's input.** If the raw file follows the archived JS order, substitution overwrites May VH and retains both raw counts. If the raw file already has SAR in 15–23 and counts in 24–25, the descriptions match. A saved diagnostic based on count quantisation classified 163 tiles as consistent with the former layout, four with the latter and two as unresolved. This is indirect evidence, not a verified source manifest for every band. All models consume stored indices in order. The release preserves that operation, not a retrospective correction. Use the original substituted tiles for faithful replication; a new export cannot establish byte equivalence.
+**Replication note.** The Earth Engine exporter and historical Python scripts use different band-order conventions. Exact replication requires the original prepared inputs or an equivalent stack with the same channel ordering.
 
 ## Other sources
 

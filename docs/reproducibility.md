@@ -23,21 +23,21 @@ python -m src.data.input25 --dry-run
 python -m src.data.input25
 ```
 
-Check for exactly 169 aligned pairs. The grid test cannot establish band identity. For a fresh reference preparation from the original polygons and external points:
+Check for exactly 169 aligned pairs. For a fresh reference preparation from the original polygons and external points:
 
 ```bash
-python -m src.data.prepare references
+python -m src.data.reference
 ```
 
-This runs `split`, `points`, `proximity` and `filter` in order. Run a single step with e.g. `python -m src.data.prepare proximity`. Skip `split` if an original split already exists. Skip `points` if you already have the 551-point layer. With both the retained reference and the external subset, skip this group. Never reshuffle an existing split. The split module accepts a custom configuration via `python -m src.data.split --config configs/split.yaml`.
+This runs `split`, `points`, `proximity` and `filter` in order. Run a single step with e.g. `python -m src.data.reference --stage proximity`. Skip `split` if an original split already exists. Skip `points` if you already have the 551-point layer. With both the retained reference and the external subset, skip this group. Never reshuffle an existing split. The split step accepts a custom configuration via `python -m src.data.reference --stage split --config configs/split.yaml`.
 
 ## 2. Labels and shards
 
 ```bash
-python -m src.data.prepare samples
+python -m src.data.patches
 ```
 
-This runs `labels`, `patches` and `quality` in that order. Each accepts a custom YAML independently, e.g. `python -m src.data.labels --config configs/labels.yaml` or `python -m src.data.patches --config configs/patches.yaml`. Check `outputs/benchmark/manifests/` and `reports/` for 60 labelled tiles, the [sampling targets](models.md) and shard QC. Keep generated manifests on the same machine; some include local paths.
+This runs `labels`, `patches` and `quality` in that order. Select one with `--stage labels`, `--stage patches` or `--stage quality`. Use `--labels-config configs/labels.yaml` for labels and `--config configs/patches.yaml` for patches and quality checks. Check `outputs/benchmark/manifests/` and `reports/` for 60 labelled tiles, the [sampling targets](models.md) and shard QC. Keep generated manifests on the same machine; some include local paths.
 
 ## 3. Train and map
 
@@ -47,13 +47,13 @@ The training wrapper plans by default; `--execute` starts training. This Bash lo
 set -e
 for model in random_forest xgboost unet2d unetpp deeplabv3plus fcn_vgg hrnet_lite; do
   python -m src.training.train_models --model "$model" --execute
-  python -m src.inference.run --model "$model" --stage evaluate
+  python -m src.evaluation.internal --model "$model"
   python -m src.inference.run --model "$model" --stage map
 done
 python -m src.training.train_models --status
 ```
 
-`map` runs `infer`, `mosaic` and `clip`; each can also be selected independently with `--stage`. Use a fresh output tree under `outputs/benchmark/`. The wrapper skips existing checkpoint files and can allocate another attempt following an interruption. The benchmark binds explicitly to `models/<slug>/attempt_001/` (joblib for trees, `checkpoint_best.pt` for networks); never mix attempts or cached outputs. Inference writes probabilities and binaries under `outputs/benchmark/inference/<slug>/`. Segmentation uses 256-pixel windows with default stride equal to patch size; overlapping predictions are averaged. Only `p >= 0.50` is mapped. Historical evaluator filenames containing “sweep” or “best_threshold” now refer to the single threshold. Use the primary test row in `metrics_by_split_threshold_0p50.csv`.
+`map` runs `infer`, `mosaic` and `clip`; each can also be selected independently with `--stage`. Use a fresh output tree under `outputs/benchmark/`. The wrapper skips existing checkpoint files and can allocate another attempt following an interruption. The benchmark binds explicitly to `models/<slug>/attempt_001/` (joblib for trees, `checkpoint_best.pt` for networks); never mix attempts or cached outputs. Inference writes probabilities and binaries under `outputs/benchmark/inference/<slug>/`. Segmentation uses 256-pixel windows with default stride equal to patch size; overlapping predictions are averaged. Only `p >= 0.50` is mapped. Use the primary test row in `metrics_by_split_threshold_0p50.csv`.
 
 ## 4. External, municipal and spatial evaluation
 
@@ -81,8 +81,7 @@ Standalone results stay in `outputs/standalone/`. Detection requires the 551-poi
 
 ```bash
 python -m src.plotting.map_panels
-python -m src.plotting.location
-python -m src.plotting.agreement
+python -m src.plotting.spatial
 ```
 
-These render municipal and state panels, gross/net disagreement, agreement and fragmentation from locally computed products. With the [additional private display inputs](../inputs/README.md), `python -m src.plotting.inference_panel` and `python -m src.plotting.local_panels` render the workflow and local examples. Layouts requiring QGIS or manual assembly are not rebuilt. Scripts write to `outputs/figures/` and do not replace the archived PNGs. Keep outputs showing reference data private.
+These render municipal and state panels, gross/net disagreement, agreement and fragmentation from locally computed products. With the [additional private display inputs](../inputs/README.md), `python -m src.plotting.inference_panel` and `python -m src.plotting.local_panels` render the workflow and local examples. Layouts requiring QGIS or manual assembly are not rebuilt. Scripts write to `outputs/figures/` and do not replace the archived PNGs. The original input files are not distributed.

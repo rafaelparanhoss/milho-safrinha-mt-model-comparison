@@ -14,11 +14,11 @@ from rasterio.windows import Window
 
 from src.utils.files import ROOT, OUTPUTS, CHECKS as AUDIT, sha256_file, load_yaml
 from src.utils.raster import geodesic_row_pixel_areas
-from src.evaluation.municipal import paired_metrics
 from src.models.catalog import MODEL_ORDER, MODEL_SLUG, REPORT_ORDER
-from src.evaluation.municipal_inputs import (PAM_STATE_AREA_HA,
-                    probability_paths_by_model, require_benchmark_source,
-                    validate_municipal_rows)
+from src.evaluation.municipal import (
+    PAM_STATE_AREA_HA, paired_metrics, probability_paths_by_model,
+    require_benchmark_source, validate_municipal_rows,
+)
 
 
 def read_json(path):
@@ -156,7 +156,7 @@ def finish():
     for item in state["files"]:
         require(sha256_file(Path(item["path"])) == item["sha256"], f"Changed source since state audit: {item['path']}")
     out = OUTPUTS / "results/municipal_area"
-    long_path = out / "municipal_model_area_long.csv"
+    long_path = out / "municipal_area_comparison.csv"
     long = pd.read_csv(long_path)
     validate_municipal_rows(ROOT, long)
     metrics = pd.read_csv(out / "municipal_metrics_summary.csv")
@@ -212,8 +212,8 @@ def consolidate() -> int:
     external = pd.read_csv(OUTPUTS / "results/external_validation.csv").set_index("model")
     municipal = pd.read_csv(OUTPUTS / "results/municipal_area/municipal_metrics_summary.csv")
     sources = pd.read_csv(OUTPUTS / "results/municipal_area/municipal_probability_sources.csv")
-    municipal_long = pd.read_csv(OUTPUTS / "results/municipal_area/municipal_model_area_long.csv")
-    validate_municipal_rows(ROOT, municipal_long)
+    comparison = pd.read_csv(OUTPUTS / "results/municipal_area/municipal_area_comparison.csv")
+    validate_municipal_rows(ROOT, comparison)
     rows = []
     for slug in REPORT_ORDER:
         name = MODELS[slug]
@@ -231,7 +231,7 @@ def consolidate() -> int:
         expected = (OUTPUTS / "inference" / slug / "probability").resolve()
         if Path(source["probability_dir"]).resolve() != expected or int(source["tile_count"]) != 169:
             raise ValueError(f"Invalid benchmark municipal source inventory: {slug}")
-        local = municipal_long.loc[municipal_long["model"].eq(name)]
+        local = comparison.loc[comparison["model"].eq(name)]
         if len(local) != 141 or local["municipality_key"].duplicated().any():
             raise ValueError(f"Invalid municipal coverage: {slug}")
         if not local["threshold"].eq(0.5).all() or not local["scenario"].eq("A_fixed_0p50").all():

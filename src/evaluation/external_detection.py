@@ -2,9 +2,8 @@ from __future__ import annotations
 
 import json
 import argparse
-from src.utils.maps import state_maps
+from src.models.catalog import REPORT_ORDER, state_maps
 from src.utils.files import ROOT, OUTPUTS
-from src.models.catalog import REPORT_ORDER
 from pathlib import Path
 
 import geopandas as gpd

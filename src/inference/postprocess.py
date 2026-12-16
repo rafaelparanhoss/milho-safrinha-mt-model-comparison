@@ -1,9 +1,8 @@
 from __future__ import annotations
 
-from src.utils.files import ROOT, resolve_path
+from rasterio.transform import from_origin
 from src.utils.raster import geodesic_row_pixel_areas
 
-import argparse
 import json
 import math
 import re
@@ -17,20 +16,71 @@ import rasterio
 from rasterio.features import rasterize
 from rasterio.windows import Window, from_bounds
 
-REFERENCE_AREA_HA = 7_357_929.0
 THRESHOLD_PATTERN = re.compile(r"_thr_(0p\d+)_")
 
 
-def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Clip the threshold-0.50 binary mosaic to the Mato Grosso boundary."
-    )
-    parser.add_argument("--run-dir", required=True)
-    parser.add_argument("--boundary", required=True)
-    parser.add_argument("--output-dir-name", default="full_inference")
-    parser.add_argument("--reference-area-ha", type=float, default=REFERENCE_AREA_HA)
-    parser.add_argument("--overwrite", action="store_true")
-    return parser.parse_args()
+PIXEL_AREA_M2 = 900.0
+
+
+def mosaic(label: str, paths: list[Path], binary_path: Path, masked_path: Path) -> dict[str, Any]:
+    with rasterio.open(paths[0]) as first:
+        crs, xres, yres = first.crs, abs(first.transform.a), abs(first.transform.e)
+    bounds = []
+    for path in paths:
+        with rasterio.open(path) as src:
+            if src.crs != crs:
+                raise ValueError(f"CRS mismatch: {path}")
+            bounds.append(src.bounds)
+    left, bottom = min(b.left for b in bounds), min(b.bottom for b in bounds)
+    right, top = max(b.right for b in bounds), max(b.top for b in bounds)
+    width, height = math.ceil((right - left) / xres), math.ceil((top - bottom) / yres)
+    transform = from_origin(left, top, xres, yres)
+    profile = {
+        "driver": "GTiff", "height": height, "width": width, "count": 1, "dtype": "uint8",
+        "crs": crs, "transform": transform, "tiled": True, "blockxsize": 512, "blockysize": 512,
+        "compress": "deflate", "BIGTIFF": "IF_SAFER",
+    }
+    with rasterio.open(binary_path, "w", **profile, nodata=255) as binary, rasterio.open(masked_path, "w", **profile, nodata=0) as masked:
+        for _, window in binary.block_windows(1):
+            binary.write(np.full((window.height, window.width), 255, dtype="uint8"), 1, window=window)
+            masked.write(np.zeros((window.height, window.width), dtype="uint8"), 1, window=window)
+        for path in paths:
+            with rasterio.open(path) as src:
+                window = from_bounds(*src.bounds, transform=transform).round_offsets().round_lengths()
+                array = src.read(1)
+                binary.write(array, 1, window=window)
+                masked.write((array == 1).astype("uint8"), 1, window=window)
+    positive = 0
+    unique: set[int] = set()
+    with rasterio.open(binary_path) as src:
+        for _, window in src.block_windows(1):
+            array = src.read(1, window=window)
+            positive += int((array == 1).sum())
+            unique.update(int(v) for v in np.unique(array))
+    return {
+        "threshold": label, "n_tiles": len(paths), "positive_pixels": positive,
+        "area_ha": positive * PIXEL_AREA_M2 / 10000.0, "unique_values": sorted(unique),
+        "binary_mosaic": str(binary_path), "masked_mosaic": str(masked_path),
+        "crs": str(crs), "bounds": [left, bottom, right, top], "width": width, "height": height,
+    }
+
+
+def mosaic_tiles(run_dir: Path, inference_dir: Path, overwrite: bool) -> int:
+    paths = sorted((inference_dir / "binary_thr_0p50").glob("*.tif"))
+    if not paths:
+        raise FileNotFoundError(f"No binary tiles in {inference_dir}")
+    output_dir = inference_dir / "mosaics"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    binary = output_dir / f"{run_dir.name}_binary_thr_0p50_mosaic.tif"
+    masked = output_dir / f"{run_dir.name}_milho_thr_0p50_masked.tif"
+    if binary.exists() and masked.exists() and not overwrite:
+        print(f"Skipping existing: {binary.name}")
+        return 0
+    rows = [mosaic("0p50", paths, binary, masked)]
+    pd.DataFrame(rows).to_csv(output_dir / "mosaic_area_summary.csv", index=False)
+    (output_dir / "mosaic_summary.json").write_text(json.dumps({"status": "OK", "results": rows}, indent=2), encoding="utf-8")
+    print(f"Mosaics written to {output_dir}")
+    return 0
 
 
 def threshold_label(path: Path) -> str:
@@ -142,15 +192,12 @@ def write_reports(
     (output_dir / json_name).write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
 
-def main() -> int:
-    args = parse_args()
-    base = ROOT
-    run_dir = resolve_path(base, args.run_dir)
-    boundary_path = resolve_path(base, args.boundary)
+def clip_state(run_dir: Path, inference_dir: Path, boundary_path: Path,
+               reference_area_ha: float, overwrite: bool) -> int:
     if not boundary_path.exists():
         raise FileNotFoundError(f"Boundary not found: {boundary_path}")
 
-    mosaic_dir = run_dir / args.output_dir_name / "mosaics"
+    mosaic_dir = inference_dir / "mosaics"
     binary_inputs = sorted(mosaic_dir.glob(f"{run_dir.name}_binary_thr_0p50_mosaic.tif"))
     if not binary_inputs:
         raise FileNotFoundError(f"No binary mosaics found in {mosaic_dir}")
@@ -172,7 +219,7 @@ def main() -> int:
     mt_dir = mosaic_dir / "mt_clipped"
     mt_dir.mkdir(parents=True, exist_ok=True)
     boundary_mask_path = mt_dir / "mt_boundary_mask_aligned.tif"
-    if args.overwrite or not boundary_mask_path.exists():
+    if overwrite or not boundary_mask_path.exists():
         create_boundary_mask(binary_inputs[0], boundary_mask_path, geometry, geometry_bounds)
     else:
         print(f"Skipping existing: {boundary_mask_path.name}")
@@ -181,20 +228,20 @@ def main() -> int:
     for source in binary_inputs:
         label = threshold_label(source)
         output = mt_dir / f"{run_dir.name}_milho_thr_{label}_mt.tif"
-        if args.overwrite or not output.exists():
+        if overwrite or not output.exists():
             clip_raster(source, output, boundary_mask_path, masked=False)
         else:
             print(f"Skipping existing: {output.name}")
         pixels, area_ha, method = measure(output)
-        difference = area_ha - args.reference_area_ha
+        difference = area_ha - reference_area_ha
         raw_rows.append(
             {
                 "threshold": label,
                 "area_ha_mt": area_ha,
                 "pixel_count_class_1": pixels,
-                "reference_area_ha": args.reference_area_ha,
+                "reference_area_ha": reference_area_ha,
                 "difference_to_reference_ha": difference,
-                "difference_to_reference_percent": difference / args.reference_area_ha * 100.0,
+                "difference_to_reference_percent": difference / reference_area_ha * 100.0,
                 "crs": mosaic_crs,
                 "pixel_area_method": method,
                 "path": str(output),
@@ -212,7 +259,3 @@ def main() -> int:
     write_reports(mt_dir, "mt_clipped_area_summary.csv", "mt_clipped_area_summary.json", raw_rows, metadata)
     print(json.dumps({**metadata, "raw_mt": raw_rows}, indent=2))
     return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

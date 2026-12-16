@@ -1,6 +1,7 @@
 """Select external points, measure original polygon proximity and apply the 500 m rule."""
 from __future__ import annotations
 
+import argparse
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -8,8 +9,9 @@ from pathlib import Path
 import geopandas as gpd
 import numpy as np
 import pandas as pd
+from sklearn.model_selection import train_test_split
 
-from src.utils.files import ROOT, CHECKS, sha256_file
+from src.utils.files import ROOT, CHECKS, sha256_file, load_yaml
 
 DATA_DIR = ROOT / "data/processed"
 AUDIT_DIR = CHECKS / "reference"
@@ -406,3 +408,82 @@ def filter_polygons() -> int:
     LOG_PATH.write_text(json.dumps(log, indent=2, ensure_ascii=True) + "\n", encoding="utf-8")
     print(json.dumps(log, indent=2, ensure_ascii=True))
     return 0
+
+
+def split_samples(args) -> int:
+    root = ROOT
+    config = load_yaml(root / args.config)
+    source = root / config["samples_original_gpkg"]
+    output = root / config["samples_split_gpkg"]
+    samples = gpd.read_file(source, layer=config["samples_original_layer"])
+    class_field = config["class_field"]
+    seed = int(config["split"]["seed"])
+
+    train, remainder = train_test_split(
+        samples,
+        train_size=float(config["split"]["train_fraction"]),
+        random_state=seed,
+        stratify=samples[class_field],
+    )
+    relative_test = float(config["split"]["test_fraction"]) / (
+        float(config["split"]["test_fraction"]) + float(config["split"]["val_fraction"])
+    )
+    test, val = train_test_split(
+        remainder,
+        train_size=relative_test,
+        random_state=seed,
+        stratify=remainder[class_field],
+    )
+    parts = []
+    for split, frame in (("train", train), ("test", test), ("val", val)):
+        frame = frame.copy()
+        frame[config["split_field"]] = split
+        parts.append(frame)
+    result = gpd.GeoDataFrame(pd.concat(parts).sort_index(), geometry="geometry", crs=samples.crs)
+    summary = {
+        "strategy": "sample-level stratified random split",
+        "seed": seed,
+        "total": len(result),
+        "by_split": result.groupby(config["split_field"]).size().to_dict(),
+        "by_split_class": {
+            f"{split}:{int(label)}": int(count)
+            for (split, label), count in result.groupby([config["split_field"], class_field]).size().items()
+        },
+        "output": str(output),
+    }
+    print(json.dumps(summary, indent=2))
+    if args.dry_run:
+        return 0
+    if output.exists() and not args.overwrite:
+        raise FileExistsError(f"Output exists; pass --overwrite to replace only this processed copy: {output}")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    if output.exists():
+        output.unlink()
+    result.to_file(output, layer=config["samples_split_layer"], driver="GPKG")
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--stage", choices=["all", "split", "points", "proximity", "filter"], default="all")
+    parser.add_argument("--config", default="configs/split.yaml", help="Polygon split configuration")
+    parser.add_argument("--dry-run", action="store_true", help="Preview the split only")
+    parser.add_argument("--overwrite", action="store_true", help="Allow replacing the original split")
+    args = parser.parse_args()
+    if args.stage in ("all", "split"):
+        status = split_samples(args)
+        if status or args.dry_run:
+            return status
+    if args.stage in ("all", "points"):
+        subset_points()
+    if args.stage in ("all", "proximity"):
+        status = measure_proximity()
+        if status:
+            return status
+    if args.stage in ("all", "filter"):
+        return filter_polygons()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

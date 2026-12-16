@@ -1,14 +1,45 @@
-"""Display only: redraw two approved graphics from published tables and vote raster."""
-import geopandas as gp
-import numpy as np
+import matplotlib
+matplotlib.use('Agg')
+import matplotlib.pyplot as plt
+from matplotlib.colors import Normalize
 import pandas as pd
+import geopandas as gp
+from src.utils.files import ROOT as R, FIGURES as F
+import numpy as np
 import rasterio as rio
 from rasterio.plot import plotting_extent
 from matplotlib.colors import BoundaryNorm, ListedColormap
 from matplotlib.patches import Patch
-from src.plotting.location import F, T, V, R, A, read, plt
 from matplotlib.ticker import FuncFormatter
 from pyproj import Geod
+
+
+V = R / 'outputs/spatial'
+T = V / 'tables'
+A = V / 'rasters'
+plt.rcParams.update({'font.family': 'Times New Roman', 'font.size': 9, 'axes.titleweight': 'normal', 'pdf.fonttype': 42})
+
+def read(n):
+    return pd.read_csv(T / (n + '.csv'))
+
+def save_location(fig, p):
+    for ext in ('pdf', 'png'):
+        fig.savefig(p.with_suffix('.' + ext), dpi=600, facecolor='white', bbox_inches='tight', pad_inches=0.06)
+    plt.close(fig)
+
+def plot_location():
+    F.mkdir(parents=True, exist_ok=True)
+    geo = gp.read_file(R / 'data/vector/MT_Join_2023.shp').merge(read('unet_hrnet_location'), left_on='NM_MUN', right_on='municipality', validate='1:1').to_crs(5880)
+    fig, axes = plt.subplots(1, 2, figsize=(7.1, 4), layout='constrained')
+    for ax, k, title, cmap, mn in zip(axes, ['disagree', 'net_unet_minus_hrnet'], ['(a) Gross spatial disagreement', '(b) Net area: U-Net 2D minus HRNet Lite'], ['YlGnBu', 'RdBu_r'], [0, -26]):
+        norm = Normalize(mn, 26)
+        geo.assign(value=geo[k] / 1000).plot(column='value', ax=ax, cmap=cmap, norm=norm, lw=0.17, edgecolor='#777')
+        ax.set_axis_off()
+        ax.set_title(title)
+        fig.colorbar(plt.cm.ScalarMappable(norm=norm, cmap=cmap), ax=ax, orientation='horizontal', shrink=0.85, label='Thousand hectares per municipality')
+    save_location(fig, F / 'Figure_06_location')
+
+
 out = F
 plt.rcParams.update({'ps.fonttype': 42, 'pdf.fonttype': 42, 'font.family': 'Times New Roman'})
 
@@ -17,7 +48,7 @@ def save(fig, name, formats):
         fig.savefig(out / (name + '.' + ext), dpi=500, facecolor='white', **{'pil_kwargs': {'compression': 'tiff_lzw'}} if ext == 'tif' else {})
     plt.close(fig)
 
-def main():
+def plot_agreement():
     out.mkdir(parents=True, exist_ok=True)
     pal = ['#e0e0de', '#f8c951', '#ef8c32', '#cb4931', '#ac427f', '#7b58ab', '#424998', '#122b61']
     fig = plt.figure(figsize=(6.3, 8.24))
@@ -40,7 +71,7 @@ def main():
     ax.text((x + x2) / 2, y + 0.13, '200 km', ha='center', fontsize=8)
     fig.legend(handles=[Patch(facecolor=c, label=str(i)) for i, c in enumerate(pal)] + [Patch(facecolor='#a7d4bc', label='NoData')], ncol=9, loc='center', bbox_to_anchor=(0.51, 0.269), frameon=False, fontsize=9, columnspacing=0.72, handlelength=1, handletextpad=0.3)
     bar = fig.add_axes([0.077, 0.053, 0.26, 0.164])
-    v = read('votes').query('votes > 0')
+    v = read('model_agreement_votes').query('votes > 0')
     bar.bar(v.votes, v.pct_union, color=pal[1:])
     bar.set(ylim=(0, 65), xticks=range(1, 8), yticks=[0, 20, 40, 60], ylabel='Area in union (%)', xlabel='Positive votes')
     bar.set_title('(b) Maize union', fontsize=10)
@@ -75,5 +106,8 @@ def main():
             ax.text(val + vals.max() * 0.017, i, f'{val:.2f}', va='center', fontsize=9.6)
     axes[0].invert_yaxis()
     save(fig, 'Figure_08', ['png', 'pdf', 'eps'])
-if __name__ == '__main__':
-    main()
+
+
+if __name__ == "__main__":
+    plot_location()
+    plot_agreement()
