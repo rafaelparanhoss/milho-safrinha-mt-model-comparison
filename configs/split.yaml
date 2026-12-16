@@ -1,0 +1,11 @@
+samples_original_gpkg: data/v3/vector/samples_final.gpkg
+samples_original_layer: samples_final
+samples_split_gpkg: data/v3/processed/unet2d_final/samples_final_split.gpkg
+samples_split_layer: samples_final_split
+class_field: class
+split_field: split
+split:
+  seed: 42
+  train_fraction: 0.70
+  test_fraction: 0.15
+  val_fraction: 0.15

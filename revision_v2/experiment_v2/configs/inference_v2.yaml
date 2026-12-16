@@ -1,0 +1,40 @@
+boundary: data/v3/vector/limits/mt_boundary.gpkg
+reference_area_ha: 7357929.0
+threshold: 0.50
+inference_root: revision_v2/experiment_v2/inference
+models:
+  random_forest:
+    family: tabular
+    config: revision_v2/experiment_v2/configs/models/random_forest_revision_v2.yaml
+    run_dir: revision_v2/experiment_v2/models/random_forest/attempt_001
+    artifact: model.joblib
+  xgboost:
+    family: tabular
+    config: revision_v2/experiment_v2/configs/models/xgboost_revision_v2.yaml
+    run_dir: revision_v2/experiment_v2/models/xgboost/attempt_001
+    artifact: model.joblib
+  unet2d:
+    family: torch
+    config: revision_v2/experiment_v2/configs/models/unet2d_revision_v2.yaml
+    run_dir: revision_v2/experiment_v2/models/unet2d/attempt_001
+    artifact: checkpoint_best.pt
+  unetpp:
+    family: torch
+    config: revision_v2/experiment_v2/configs/models/unetpp_revision_v2.yaml
+    run_dir: revision_v2/experiment_v2/models/unetpp/attempt_001
+    artifact: checkpoint_best.pt
+  deeplabv3plus:
+    family: torch
+    config: revision_v2/experiment_v2/configs/models/deeplabv3plus_revision_v2.yaml
+    run_dir: revision_v2/experiment_v2/models/deeplabv3plus/attempt_001
+    artifact: checkpoint_best.pt
+  fcn_vgg:
+    family: torch
+    config: revision_v2/experiment_v2/configs/models/fcn_vgg_revision_v2.yaml
+    run_dir: revision_v2/experiment_v2/models/fcn_vgg/attempt_001
+    artifact: checkpoint_best.pt
+  hrnet_lite:
+    family: torch
+    config: revision_v2/experiment_v2/configs/models/hrnet_lite_revision_v2.yaml
+    run_dir: revision_v2/experiment_v2/models/hrnet_lite/attempt_001
+    artifact: checkpoint_best.pt
