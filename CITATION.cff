@@ -1,0 +1,15 @@
+cff-version: 1.2.0
+message: "Cite this software with the commit you used. The earlier preprint is a separate work."
+type: software
+title: "Second-Season Maize Mapping Benchmark: Mato Grosso, Brazil (2023)"
+authors:
+  - given-names: Rafael Nectoux
+    family-names: Paranhos
+repository-code: "https://github.com/rafaelparanhoss/milho-safrinha-mt-model-comparison"
+license: MIT
+keywords:
+  - remote sensing
+  - second-season maize
+  - semantic segmentation
+  - spatial agreement
+  - Mato Grosso
