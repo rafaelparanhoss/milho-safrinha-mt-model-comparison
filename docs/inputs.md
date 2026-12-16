@@ -12,19 +12,20 @@ The [Earth Engine script](../gee/export_input25_mt2023_l8l9_s2_s1.js) uses publi
 - **Sentinel-1:** `COPERNICUS/S1_GRD`, IW with VV and VH. Calculate VV minus VH before taking monthly medians of the three channels in March, April and May 2023.
 - Apply the fixed `OPTICAL_CLAMPS` and `SAR_CLAMPS` in the script, linearly rescale to [0,1], multiply by 10,000, round and encode UInt16. The bounds predate the study splits; their original estimation procedure is not documented. They were not fitted to the current partitions.
 
-The grid has 13 × 13 one-degree cells. Lower-left corners run from −62 to −50 longitude and −19 to −7 latitude inclusive. The export requests 30 m cloud-optimised GeoTIFFs without a custom affine transform. Use aligned geographic grids (the state analyses expect EPSG:4326). Example: `v3_input25_mt_2023_l8l9_s2_s1_input25_x-50p00_y-14p00.tif`. Match by coordinate tag, not file listing order. Earth Engine dates have exclusive upper endpoints; dates below are inclusive.
+The grid has 13 × 13 one-degree cells. Lower-left corners run from −62 to −50 longitude and −19 to −7 latitude inclusive. The export requests 30 m cloud-optimised GeoTIFFs without a custom affine transform. Use aligned geographic grids (the state analyses expect EPSG:4326). Match by coordinate tag, not file listing order. Earth Engine dates have exclusive upper endpoints; dates below are inclusive.
 
-## Input25 composition
+## Input25 band order
 
-The nominal 25-channel stack contains:
+The author inspected `v3_input25_mt_2023_l8l9_s2_s1_input25_x-62p00_y-7p00.tif` with Rasterio. All 25 band descriptions match `NEW_BAND_NAMES` in the [Python preparation script](../src/data/input25.py), in this order:
 
-- **14 optical channels:** blue, green, red, NIR, SWIR1, SWIR2 and EVI2 for 1 April–15 May and 1 March–31 May 2023.
-- **Two observation counts:** one valid optical count per window.
-- **Nine SAR channels:** VV, VH and VV − VH for March, April and May.
+| Bands (1-based) | Channels in recorded order | Period (2023) |
+|---|---|---|
+| 1–7 | Blue, green, red, NIR, SWIR1, SWIR2, EVI2 | 1 April–15 May |
+| 8–14 | Same seven optical channels | 1 March–31 May |
+| 15–23 | VV, VH, VV − VH per month | March, April, May |
+| 24–25 | Valid optical observation counts | 1 April–15 May, then 1 March–31 May |
 
-Use `EXPORT_INPUT8 = false` for the raw stack (both windows start on 1 March) and `true` for the companion April–15 May optical composite and count. The [preparation script](../src/data/input25.py) applies the original substitution.
-
-**Replication note.** The Earth Engine exporter and historical Python scripts use different band-order conventions. Exact replication requires the original prepared inputs or an equivalent stack with the same channel ordering.
+**Raw export versus prepared inputs.** With `EXPORT_INPUT8 = false`, the Earth Engine script starts both optical windows on 1 March and places counts at 15–16 and SAR at 17–25. Python replaces only bands 1–7 and 24 from the April–May companion (`EXPORT_INPUT8 = true`), then assigns all 25 descriptions without reordering the other bands. The models use stored channel positions, not names. The recovered tile confirms the labels, not the underlying values or the order of every tile. Use the original prepared inputs or an equivalent stack for replication.
 
 ## Other sources
 
