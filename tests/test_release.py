@@ -1,15 +1,18 @@
 """Small release checks; no model construction or private files."""
 import csv
 from pathlib import Path
-import runpy
+from importlib.util import find_spec
 import unittest
 from unittest.mock import patch
 
 import yaml
+from src.training import train_models
+from src.evaluation import municipal_inputs as common
+from src.spatial_analysis import fragmentation
+from src.utils.files import OUTPUTS
 
 ROOT = Path(__file__).resolve().parents[1]
-V = ROOT / "revision_v2"
-CFG = V / "experiment_v2/configs"
+CFG = ROOT / "configs"
 
 
 def config(path):
@@ -23,27 +26,26 @@ def rows(name):
 
 class Benchmark(unittest.TestCase):
     def test_runners(self):
-        runner = runpy.run_path(str(V / "src/07_train_all_models_v2.py"))
-        inf = config(CFG / "inference_v2.yaml")
+        inf = config(CFG / "inference.yaml")
         self.assertEqual(inf["threshold"], 0.5)
         self.assertEqual(len(inf["models"]), 7)
-        self.assertEqual({x[0] for x in runner["MODELS"]}, set(inf["models"]))
-        for slug, trainer, filename, artifact, seed in runner["MODELS"]:
+        self.assertEqual({x[0] for x in train_models.MODELS}, set(inf["models"]))
+        for slug, trainer, filename, artifact, seed in train_models.MODELS:
             info = inf["models"][slug]
-            self.assertTrue((ROOT / trainer).is_file())
+            self.assertIsNotNone(find_spec(trainer))
             self.assertEqual(ROOT / info["config"], CFG / "models" / filename)
             self.assertEqual(info["artifact"], artifact)
-            self.assertEqual(ROOT / info["run_dir"], CFG.parent / "models" / slug / "attempt_001")
+            self.assertEqual(ROOT / info["run_dir"], OUTPUTS / "models" / slug / "attempt_001")
             d = config(ROOT / info["config"])
             self.assertEqual((d["seed"], seed), (42, 42))
             self.assertEqual(d["thresholds"], [0.5])
             self.assertEqual(d.get("train", {}).get("threshold", 0.5), 0.5)
             self.assertEqual((d["input_channels"], d["patch_size"], d["ignore_value"]), (25, 256, 255))
             for name, split in (("train", "train"), ("primary_val", "val"), ("primary_test", "test")):
-                self.assertEqual(ROOT / d["data"][name + "_sources"][0]["path"], CFG.parent / "shards" / split)
+                self.assertEqual(ROOT / d["data"][name + "_sources"][0]["path"], OUTPUTS / "shards" / split)
 
     def test_preparation(self):
-        patch_cfg = config(CFG / "patches_revision_v2_500m.yaml")
+        patch_cfg = config(CFG / "patches.yaml")
         labels = config(ROOT / "configs/labels.yaml")
         self.assertEqual(patch_cfg["label_manifest_dir"], labels["manifest_dir"])
         self.assertEqual(patch_cfg["patch_targets"], {"train": 6000, "val": 1200, "test": 1200})
@@ -52,16 +54,14 @@ class Benchmark(unittest.TestCase):
         self.assertEqual(labels["ignore_value"], 255)
 
     def test_provenance_guards(self):
-        common = runpy.run_path(str(V / "src/municipal_area_v2/common.py"))
-        self.assertEqual(common["repo_root"](), ROOT)
-        self.assertEqual(len(common["threshold_audit_models"](ROOT)), 7)
-        self.assertEqual(set(common["scenario_thresholds"](ROOT)), {"A_fixed_0p50"})
-        for path in ("outputs/runs/old/probability", "data/other.csv", "revision_v2/audit/other"):
+        self.assertEqual(len(common.threshold_audit_models(ROOT)), 7)
+        self.assertEqual(set(common.scenario_thresholds(ROOT)), {"A_fixed_0p50"})
+        for path in ("outputs/runs/old/probability", "data/other.csv", "outputs/standalone/other"):
             with self.assertRaises(ValueError):
-                common["require_v2_result"](ROOT, ROOT / path)
-        with patch.dict(common["scenario_thresholds"].__globals__, load_yaml=lambda _: {"scenarios": {}}):
+                common.require_benchmark_source(ROOT, ROOT / path)
+        with patch.object(common, "load_yaml", return_value={"scenarios": {}}):
             with self.assertRaises(ValueError):
-                common["scenario_thresholds"](ROOT)
+                common.scenario_thresholds(ROOT)
 
     def test_summary(self):
         models = {r["model"]: r for r in rows("model_results_v2")}
@@ -104,8 +104,7 @@ class Benchmark(unittest.TestCase):
                                    float(r["disagree"]) - abs(float(r["net_unet_minus_hrnet"])))
 
     def test_synthetic_stripes(self):
-        script = runpy.run_path(str(V / "finalization/scripts/01_fragmentation.py"))
-        self.assertEqual(script["tests"](), 35)
+        self.assertEqual(fragmentation.tests(), 35)
 
 
 if __name__ == "__main__":
